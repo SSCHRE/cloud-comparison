@@ -10,6 +10,11 @@ small Cloudflare Worker (`worker/index.js`, free tier) that stores reports and c
   (a throwaway password, never your real one), and temporarily set `meta.apiBase` in `data/providers.json`
   to `http://127.0.0.1:8787`.
 
+## Pricing data
+
+Plans go in `pricing` in `data/providers.json`, as size to monthly price. Providers that bill per TB instead of in fixed
+plans also need `pay_per_tb` (and `pay_minimum_gb` if there is a minimum charge), so "I need" shows the exact cost.
+
 ## Set up the report API (one time)
 
 1. `npx wrangler login`

@@ -2,21 +2,21 @@
   "meta": {
     "title": "Cloud Storage Comparison",
     "tagline": "What each provider actually supports, and where the catches are. Publicly maintained (and monitored/verified by admins)",
-    "updated": "2026-10-27",
+    "updated": "2026-12-26",
     "disclaimer": "Feature support can change. Notes reflect publicly documented behavior as of the update date. Partial means limited, paid, local-only, or folder-scoped support. Pricing is the month-to-month price (not the yearly-billing discount) and omits promotions and lifetime deals. Converted prices (marked ~) use European Central Bank exchange rates; hover a price to see the provider's original.",
     "maxCompare": 8,
     "apiBase": "https://cloud-comparison-api.sschre-cloud-comparison.workers.dev/",
     "currency": {
       "_comment": "Fallback exchange rates (units per 1 EUR, ECB via frankfurter.dev). Live rates replace these when the page loads.",
-      "ratesDate": "2026-10-26",
+      "ratesDate": "2026-12-24",
       "rates": {
         "EUR": 1,
-        "USD": 1.1188,
-        "CAD": 1.5695,
-        "AUD": 1.5927,
-        "CHF": 0.9243,
-        "NOK": 10.4545,
-        "GBP": 0.8382
+        "USD": 1.0695,
+        "CAD": 1.5362,
+        "AUD": 1.6412,
+        "CHF": 0.9249,
+        "NOK": 10.664,
+        "GBP": 0.8372
       }
     }
   },
@@ -86,7 +86,7 @@
         },
         "lifetime_deals": {
           "status": "yes",
-          "note": "Sold directly and via deal sites"
+          "note": "6 TB and 10 TB one-time plans; also via deal sites"
         },
         "camera_backup": {
           "status": "partial",
@@ -110,11 +110,11 @@
         },
         "file_versioning": {
           "status": "yes",
-          "note": "Plan-based history"
+          "note": "30 to 120 days by plan"
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/drime.png",
       "pricing": {
         "500gb": "2.99",
@@ -138,7 +138,7 @@
         },
         "lifetime_deals": {
           "status": "no",
-          "note": "Starter lifetime plan was removed 'temporarily' but has not returned since"
+          "note": "Lifetime plans removed for an indefinite period"
         },
         "camera_backup": {
           "status": "yes",
@@ -166,14 +166,16 @@
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "https://filen.io/favicon.ico",
       "pricing": {
+        "100gb": "1.00",
         "200gb": "1.99",
         "500gb": "3.99",
         "2tb": "8.99",
         "10tb": "39.99"
-      }
+      },
+      "pricing_note": "100 GB (Starter) is billed yearly only: €11.99/year."
     },
     {
       "id": "pcloud",
@@ -181,7 +183,7 @@
       "url": "https://www.pcloud.com",
       "hq": "Switzerland",
       "region": "CH",
-      "free_storage": "2GB - 10GB",
+      "free_storage": "2 GB (up to 10)",
       "summary": "Polished sync product known for lifetime plans; Crypto E2EE is a paid add-on.",
       "features": {
         "sync_app": {
@@ -201,8 +203,8 @@
           "note": "Native rclone backend"
         },
         "webdav": {
-          "status": "yes",
-          "note": "Native WebDAV"
+          "status": "partial",
+          "note": "WebDAV on paid plans only"
         },
         "e2ee": {
           "status": "partial",
@@ -218,7 +220,7 @@
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/pcloud.png",
       "pricing": {
         "500gb": "4.99",
@@ -248,8 +250,8 @@
           "note": "Mobile photo backup"
         },
         "rclone": {
-          "status": "no",
-          "note": "No official rclone remote"
+          "status": "partial",
+          "note": "Beta rclone backend, not supported by Proton; official Drive CLI instead"
         },
         "webdav": {
           "status": "no",
@@ -269,7 +271,7 @@
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/proton-drive.png",
       "pricing": {
         "200gb": "4.99",
@@ -308,8 +310,8 @@
           "note": "No WebDAV"
         },
         "e2ee": {
-          "status": "partial",
-          "note": "Optional personal encryption"
+          "status": "no",
+          "note": "No private encryption keys; encrypted in transit and at rest only"
         },
         "mobile_apps": {
           "status": "yes",
@@ -321,14 +323,18 @@
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/jottacloud.png",
       "pricing": {
         "1tb": "NOK 79",
         "5tb": "NOK 159",
-        "unlimited": "NOK 129"
+        "unlimited": "NOK 129",
+        "10tb": "NOK 299",
+        "20tb": "NOK 599",
+        "30tb": "NOK 899",
+        "50tb": "NOK 1499"
       },
-      "pricing_note": "Unlimited: upload speed is reduced after 5 TB."
+      "pricing_note": "1 TB and 5 TB are Home plans for 5 users; 10 TB and up are Pro plans. Unlimited: upload speed is reduced after 5 TB."
     },
     {
       "id": "backblaze-b2",
@@ -373,14 +379,15 @@
         }
       },
       "bandwidth": "3x storage",
-      "file_limit": "10tb",
+      "file_limit": "10 TB",
       "icon": "icons/backblaze-b2.png",
       "pricing": {
         "1tb": "$6.95",
         "2tb": "$13.90",
         "10tb": "$69.50"
       },
-      "pricing_note": "Pay as you go, per TB stored; first 10 GB free."
+      "pricing_note": "Pay as you go, per TB stored; first 10 GB free.",
+      "pay_per_tb": "$6.95"
     },
     {
       "id": "terabox",
@@ -441,15 +448,15 @@
       "hq": "Wales / UK",
       "region": "EU",
       "free_storage": "10 GB",
-      "summary": "Consumer cloud with lifetime deals, a virtual drive client, and optional Twofish client-side encryption.",
+      "summary": "Consumer cloud with a virtual drive client and Twofish client-side encryption on paid plans; lifetime plans are no longer sold.",
       "features": {
         "sync_app": {
           "status": "yes",
           "note": "Desktop app + virtual drive"
         },
         "lifetime_deals": {
-          "status": "yes",
-          "note": "Frequent lifetime offers"
+          "status": "no",
+          "note": "Lifetime plans no longer sold"
         },
         "camera_backup": {
           "status": "yes",
@@ -457,15 +464,15 @@
         },
         "rclone": {
           "status": "no",
-          "note": "No native rclone; WebDAV can be used via rclone"
+          "note": "No native rclone; the WebDAV workaround is being phased out"
         },
         "webdav": {
           "status": "no",
-          "note": "WebDAV is being sunset by IceDrive for existing users. New users will have no WebDAV"
+          "note": "Disabled for new users and being phased out for existing ones"
         },
         "e2ee": {
           "status": "partial",
-          "note": "Encrypted folder / paid client-side encryption"
+          "note": "Encrypted space on paid plans only"
         },
         "mobile_apps": {
           "status": "yes",
@@ -473,18 +480,18 @@
         },
         "file_versioning": {
           "status": "partial",
-          "note": "Limited versioning"
+          "note": "14 to 90 days on paid plans; none on free"
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/icedrive.png",
       "pricing": {
         "100gb": "2.79",
         "1tb": "7.49",
-        "3tb": "11.99",
-        "5tb": "18.99",
-        "10tb": "32.99"
+        "2tb": "9.99",
+        "5tb": "27.99",
+        "10tb": "54.99"
       },
       "pricing_note": "100 GB (Starter) is billed yearly only: €33.48/year."
     },
@@ -531,7 +538,7 @@
         }
       },
       "bandwidth": "Transfer quota",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/mega.png",
       "pricing": {
         "200gb": "3.33",
@@ -565,15 +572,15 @@
         },
         "rclone": {
           "status": "yes",
-          "note": "rclone via WebDAV"
+          "note": "Native rclone backend"
         },
         "webdav": {
           "status": "yes",
           "note": "Native WebDAV"
         },
         "e2ee": {
-          "status": "no",
-          "note": "Server-side encryption"
+          "status": "partial",
+          "note": "Koofr Vault: free client-side encrypted add-on"
         },
         "mobile_apps": {
           "status": "yes",
@@ -585,7 +592,7 @@
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/koofr.png",
       "pricing": {
         "10gb": "0.50",
@@ -641,7 +648,7 @@
           "note": "Version history"
         }
       },
-      "bandwidth": "Upload ~750 GB/day per workspace",
+      "bandwidth": "Upload ~750 GB/day",
       "file_limit": "5 TB",
       "icon": "icons/google-drive.png",
       "pricing": {
@@ -665,7 +672,7 @@
         },
         "lifetime_deals": {
           "status": "yes",
-          "note": "100 GB / 1 TB / 2 TB one-time plans"
+          "note": "100 GB to 10 TB one-time plans, stackable"
         },
         "camera_backup": {
           "status": "yes",
@@ -693,12 +700,14 @@
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/felicloud.png",
       "pricing": {
-        "100gb": "$59 one-time",
-        "1tb": "$249 one-time",
-        "2tb": "$449 one-time"
+        "100gb": "$35 one-time",
+        "1tb": "$159 one-time",
+        "2tb": "$299 one-time",
+        "5tb": "$579 one-time",
+        "10tb": "$919 one-time"
       },
       "pricing_note": "No subscriptions: these are one-time (lifetime) prices."
     },
@@ -720,7 +729,7 @@
         },
         "lifetime_deals": {
           "status": "yes",
-          "note": "1 TB / 3 TB / 5 TB one-time plans (stackable)"
+          "note": "1 TB / 2 TB / 3 TB one-time plans"
         },
         "camera_backup": {
           "status": "yes",
@@ -754,9 +763,9 @@
       "pricing": {
         "1tb": "9.99",
         "2tb": "19.99",
-        "5tb": "29.99"
+        "3tb": "29.99"
       },
-      "pricing_note": "Billed yearly only. Lifetime plans also sold."
+      "pricing_note": "One-year commitment, charged monthly. Lifetime plans also sold."
     },
     {
       "id": "folderfort",
@@ -768,7 +777,7 @@
       "not_recommended": true,
       "summary": "Canadian web-first storage on Backblaze infrastructure, with SFTP, WebDAV, and rclone access via FF Connect.",
       "important_note_label": "Read this",
-      "important_note": "FolderFort Classic shuts down on <b>November 16, 2026</b>. Classic lifetime holders are offered credit and a discount on 2.0 instead of a lifetime plan, many call this a straight up <b>rugpull</b>.\n\nFolderFort 2.0 is web-app only for now: native iOS and Android apps are still in development, and no desktop sync client is listed.\n\nFF Connect (SFTP / WebDAV / rclone) is limited to 2 concurrent sessions and counts against your monthly bandwidth.",
+      "important_note": "FolderFort Classic shuts down on <b>January 14, 2027</b> (extended from November 16, 2026). Classic lifetime holders are offered credit and a discount on 2.0 instead of a lifetime plan, many call this a straight up <b>rugpull</b>.\n\nFolderFort 2.0 is web-app only for now: native iOS and Android apps are still in development, and no desktop sync client is listed.\n\nFF Connect (SFTP / WebDAV / rclone) is limited to 2 concurrent sessions and counts against your monthly bandwidth.",
       "features": {
         "sync_app": {
           "status": "partial",
@@ -850,12 +859,12 @@
           "note": "iOS and Android (FileLuSync)"
         },
         "file_versioning": {
-          "status": "no",
-          "note": "Not documented"
+          "status": "yes",
+          "note": "Restore earlier copies on Premium"
         }
       },
       "bandwidth": "Transfer quota",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "file_limit_tip": "No per-file limit on Premium; free accounts are capped at 10 GB per file.",
       "icon": "icons/filelu.ico",
       "pricing": {
@@ -975,9 +984,9 @@
       "pricing": {
         "100gb": "$1.99",
         "1tb": "$9.99",
-        "6tb": "$12.99"
+        "2tb": "$12.99"
       },
-      "pricing_note": "6 TB is the Family plan: 1 TB each for up to 6 people."
+      "pricing_note": "2 TB is the Family plan, shared by up to 6 people. Family plans bought before 8 October 2026 keep 1 TB per person until they renew in 2027."
     },
     {
       "id": "icloud-drive",
@@ -1089,11 +1098,11 @@
       "hq": "Canada",
       "region": "Other",
       "free_storage": "5 GB",
-      "summary": "Canadian zero-knowledge storage with simple apps and E2EE by default, but no Linux client or rclone.",
+      "summary": "Canadian zero-knowledge storage with simple apps and E2EE by default; Linux and NAS support comes through a local WebDAV server.",
       "features": {
         "sync_app": {
           "status": "yes",
-          "note": "Windows and macOS (no Linux)"
+          "note": "Windows and macOS apps; Linux via Sync WebDAV"
         },
         "lifetime_deals": {
           "status": "no",
@@ -1104,12 +1113,12 @@
           "note": "Mobile camera upload"
         },
         "rclone": {
-          "status": "no",
-          "note": "No rclone backend"
+          "status": "partial",
+          "note": "Through the local Sync WebDAV server"
         },
         "webdav": {
-          "status": "no",
-          "note": "No WebDAV"
+          "status": "partial",
+          "note": "Local WebDAV server for Linux and Docker, on every plan"
         },
         "e2ee": {
           "status": "yes",
@@ -1121,17 +1130,18 @@
         },
         "file_versioning": {
           "status": "yes",
-          "note": "30 days free; up to 365 days paid"
+          "note": "30 days free; 90 to 365 days paid"
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/sync-com.png",
       "pricing": {
-        "1tb": "$16.00",
-        "5tb": "$32.00",
+        "2tb": "$10.00",
+        "6tb": "$24.00",
         "unlimited": "$54.00"
-      }
+      },
+      "pricing_note": "Unlimited: upload speed may be reduced after 10 TB."
     },
     {
       "id": "tresorit",
@@ -1172,7 +1182,7 @@
         },
         "file_versioning": {
           "status": "yes",
-          "note": "Version history"
+          "note": "5 to 25 versions on personal plans"
         }
       },
       "bandwidth": "Plan-based",
@@ -1277,7 +1287,7 @@
         }
       },
       "bandwidth": "Host-dependent",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "file_limit_tip": "No hard cap; limited by your server's upload and PHP settings.",
       "icon": "icons/nextcloud.png",
       "pricing": {},
@@ -1326,7 +1336,7 @@
         }
       },
       "bandwidth": "Unlimited",
-      "file_limit": "None",
+      "file_limit": "No limit",
       "icon": "icons/hetzner-storage-box.png",
       "pricing": {
         "1tb": "3.20",
@@ -1386,7 +1396,231 @@
         "2tb": "$15.98",
         "10tb": "$79.90"
       },
-      "pricing_note": "Pay as you go, per TB stored; 1 TB minimum charge."
+      "pricing_note": "Pay as you go, per TB stored; 1 TB minimum charge.",
+      "pay_per_tb": "$7.99",
+      "pay_minimum_gb": 1024
+    },
+    {
+      "id": "dosya",
+      "name": "dosya.dev",
+      "url": "https://dosya.dev",
+      "hq": "Australia",
+      "region": "Other",
+      "free_storage": "5 GB",
+      "summary": "Australian storage priced by size instead of per user, with 46 storage regions, S3, WebDAV and SFTP access, and an optional encrypted Vault.",
+      "features": {
+        "sync_app": {
+          "status": "yes",
+          "note": "Windows, macOS and Linux apps"
+        },
+        "lifetime_deals": {
+          "status": "no",
+          "note": "Monthly or yearly only"
+        },
+        "camera_backup": {
+          "status": "yes",
+          "note": "Automatic photo and video backup"
+        },
+        "rclone": {
+          "status": "yes",
+          "note": "Native rclone backend (v1.76+)"
+        },
+        "webdav": {
+          "status": "yes",
+          "note": "Native WebDAV, plus S3 and SFTP"
+        },
+        "e2ee": {
+          "status": "partial",
+          "note": "E2EE for Vault only"
+        },
+        "mobile_apps": {
+          "status": "yes",
+          "note": "iOS and Android"
+        },
+        "file_versioning": {
+          "status": "yes",
+          "note": "Free: 10 versions for 7 days; paid: no time limit"
+        }
+      },
+      "bandwidth": "Capped on free",
+      "file_limit": "No limit",
+      "file_limit_tip": "No fixed per-file cap. Single WebDAV uploads top out around 100 MB, so use the apps, S3 or rclone for large files.",
+      "icon": "icons/dosya.png",
+      "pricing": {
+        "100gb": "$1.49",
+        "500gb": "$2.49",
+        "1tb": "$4.49",
+        "2tb": "$6.99",
+        "4tb": "$12.99",
+        "6tb": "$19.49",
+        "8tb": "$25.99",
+        "10tb": "$32.49",
+        "20tb": "$64.99"
+      },
+      "pricing_note": "US prices, excluding tax. EU customers pay separate euro prices with VAT included, e.g. €3.99 for 1 TB and €6.49 for 2 TB."
+    },
+    {
+      "id": "nova-storage",
+      "name": "Nova.storage",
+      "url": "https://nova.storage",
+      "hq": "Netherlands",
+      "region": "EU",
+      "free_storage": "50 GB",
+      "summary": "Low-cost European storage and content delivery from the makers of Pixeldrain, with S3, FTPS and rclone access instead of sync apps.",
+      "features": {
+        "sync_app": {
+          "status": "partial",
+          "note": "No client; sync via rclone, S3 or FTPS"
+        },
+        "lifetime_deals": {
+          "status": "no",
+          "note": "Subscriptions or prepaid credit"
+        },
+        "camera_backup": {
+          "status": "no",
+          "note": "No mobile app listed"
+        },
+        "rclone": {
+          "status": "yes",
+          "note": "rclone and S3 access"
+        },
+        "webdav": {
+          "status": "no",
+          "note": "S3 and FTPS instead"
+        },
+        "e2ee": {
+          "status": "no",
+          "note": "Not documented; encrypt client-side yourself"
+        },
+        "mobile_apps": {
+          "status": "no",
+          "note": "No app listed; web only"
+        },
+        "file_versioning": {
+          "status": "no",
+          "note": "Trash bin only"
+        }
+      },
+      "bandwidth": "Transfer quota",
+      "file_limit": "100 GB",
+      "file_limit_tip": "100 GB per file on all paid plans.",
+      "icon": "icons/nova-storage.png",
+      "pricing": {
+        "1tb": "2.00",
+        "2tb": "4.00",
+        "4tb": "8.00",
+        "8tb": "16.00"
+      },
+      "pricing_note": "1 TB and 2 TB need a 6-month term (10% off) unless you pay from prepaid credit. Monthly egress is twice the storage size. Free accounts cannot share files. Prices exclude VAT."
+    },
+    {
+      "id": "pixeldrain",
+      "name": "Pixeldrain",
+      "url": "https://pixeldrain.com",
+      "hq": "Netherlands",
+      "region": "EU",
+      "free_storage": "None (files expire)",
+      "summary": "File-sharing host with a paid personal filesystem for real storage. Free uploads are deleted after 60 days without downloads.",
+      "features": {
+        "sync_app": {
+          "status": "partial",
+          "note": "No client; sync via rclone or FTPS"
+        },
+        "lifetime_deals": {
+          "status": "no",
+          "note": "Monthly subscription or prepaid"
+        },
+        "camera_backup": {
+          "status": "no",
+          "note": "No official mobile app"
+        },
+        "rclone": {
+          "status": "yes",
+          "note": "Native rclone backend; needs a paid plan"
+        },
+        "webdav": {
+          "status": "no",
+          "note": "FTPS instead"
+        },
+        "e2ee": {
+          "status": "no",
+          "note": "Encrypt client-side yourself"
+        },
+        "mobile_apps": {
+          "status": "no",
+          "note": "Third-party Android app only"
+        },
+        "file_versioning": {
+          "status": "no",
+          "note": "Not documented"
+        }
+      },
+      "bandwidth": "Transfer quota",
+      "file_limit": "100 GB",
+      "file_limit_tip": "100 GB per file on paid plans; 10 GB on free.",
+      "icon": "icons/pixeldrain.png",
+      "speed_warning": "Free downloads drop to 1 MiB/s after 6 GB per day.",
+      "pricing": {
+        "2tb": "4.00",
+        "4tb": "8.00",
+        "8tb": "16.00",
+        "16tb": "32.00",
+        "32tb": "64.00"
+      },
+      "pricing_note": "2 TB is the Pro plan. Prepaid alternative: €4 per TB stored plus €1 per TB downloaded. Prices exclude tax."
+    },
+    {
+      "id": "harbor0",
+      "name": "harbor0",
+      "url": "https://harbor0.com",
+      "hq": "India",
+      "region": "Other",
+      "free_storage": "10 GB",
+      "summary": "New drive with sync, versioned folder backups, phone photo backup and optional end-to-end encryption on every plan. Launched in October 2026 and run by a sole trader in India; files are stored in the US.",
+      "features": {
+        "sync_app": {
+          "status": "yes",
+          "note": "Windows, Linux and Mac apps (Apple silicon only)"
+        },
+        "lifetime_deals": {
+          "status": "yes",
+          "note": "1 TB for $99 up to 5 TB for $299, sold in limited batches"
+        },
+        "camera_backup": {
+          "status": "yes",
+          "note": "Automatic photo and video backup"
+        },
+        "rclone": {
+          "status": "partial",
+          "note": "Through the desktop app's local WebDAV server"
+        },
+        "webdav": {
+          "status": "partial",
+          "note": "Local WebDAV via the desktop app"
+        },
+        "e2ee": {
+          "status": "partial",
+          "note": "Opt-in for the whole account, free plan included; no shared folders while on"
+        },
+        "mobile_apps": {
+          "status": "yes",
+          "note": "iOS and Android"
+        },
+        "file_versioning": {
+          "status": "yes",
+          "note": "No time limit; old versions count toward storage"
+        }
+      },
+      "bandwidth": "Not stated",
+      "file_limit": "Not stated",
+      "icon": "icons/harbor0.png",
+      "pricing": {
+        "200gb": "$1.58",
+        "500gb": "$2.92",
+        "2tb": "$7.42",
+        "5tb": "$14.92"
+      },
+      "pricing_note": "Billed yearly only; shown per month ($19, $35, $89 and $179 a year). Paying for 3 years up front costs less, e.g. $149 for 2 TB. Prices exclude tax."
     }
   ]
 }

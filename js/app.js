@@ -62,16 +62,95 @@ const state = {
   freeTierOnly: false,
   hideNotRecommended: false,
   showUnavailableSizes: false,
+  filtersOpen: false,
   expandedPricing: new Set(), // provider ids showing all their plans
   storageMin: null, // GB; null = no lower bound
   storageMax: null, // GB; null = no upper bound
   showPricing: false,
   currency: "ORIGINAL",
+  needGb: null,
+  onlyDifferences: false,
   sort: "name-asc",
   view: "browse",
   shortlist: new Set(),
   drawerProviderId: null,
 };
+
+const NEED_SIZES = [50, 100, 200, 500, 1024, 2048, 3072, 5120, 10240, 20480, 51200];
+const DEFAULT_NEED_GB = 1024;
+const COMPARE_NEED_GB = 2048;
+const COMPARE_FIT_COLUMNS = 6;
+const SELF_HOSTED_GB = 9999;
+const ONE_TIME_RANK = 1e9;
+const NO_PLAN_RANK = Number.MAX_VALUE;
+const SMALL_FILE_LIMIT_GB = 5;
+
+function defaultFilters() {
+  return {
+    search: "",
+    requiredFeatures: new Set(),
+    regions: new Set(),
+    strictYes: false,
+    freeTierOnly: false,
+    hideNotRecommended: false,
+    showUnavailableSizes: false,
+    storageMin: null,
+    storageMax: null,
+    showPricing: false,
+    needGb: null,
+    sort: "name-asc",
+  };
+}
+
+const PRESETS = [
+  {
+    id: "cheap",
+    label: "Cheapest 2 TB",
+    tip: "Every provider's cheapest plan with at least 2 TB, lowest price first.",
+    filters: () => ({ needGb: 2048, showPricing: true, sort: "price" }),
+  },
+  {
+    id: "private",
+    label: "Private by default",
+    tip: "Full end-to-end encryption, so the provider can't read your files.",
+    filters: () => ({ requiredFeatures: new Set(["e2ee"]), sort: "score-desc" }),
+  },
+  {
+    id: "free",
+    label: "Biggest free plan",
+    tip: "Providers with a free plan, most storage first.",
+    filters: () => ({ freeTierOnly: true, sort: "free-desc" }),
+  },
+  {
+    id: "photos",
+    label: "Phone photo backup",
+    tip: "Mobile apps with automatic camera upload, priced for 200 GB.",
+    filters: () => ({
+      requiredFeatures: new Set(["camera_backup", "mobile_apps"]),
+      needGb: 200,
+      showPricing: true,
+      sort: "price",
+    }),
+  },
+  {
+    id: "once",
+    label: "Pay once",
+    tip: "Providers that sell lifetime plans.",
+    filters: () => ({ requiredFeatures: new Set(["lifetime_deals"]), sort: "score-desc" }),
+  },
+  {
+    id: "power",
+    label: "rclone + WebDAV",
+    tip: "Works with both, for mounts, scripts and a NAS.",
+    filters: () => ({ requiredFeatures: new Set(["rclone", "webdav"]), sort: "score-desc" }),
+  },
+  {
+    id: "eu",
+    label: "Based in the EU",
+    tip: "Providers in the EU region.",
+    filters: () => ({ regions: new Set(["EU"]) }),
+  },
+];
 
 function $(id) {
   return document.getElementById(id);
@@ -132,7 +211,6 @@ const UI_ICONS = {
   plus: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 5a1 1 0 0 1 1 1v5h5a1 1 0 1 1 0 2h-5v5a1 1 0 1 1-2 0v-5H6a1 1 0 1 1 0-2h5V6a1 1 0 0 1 1-1z"/></svg>`,
   check: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M9.8 16.6a1 1 0 0 1-.7-.3l-3.2-3.2a1 1 0 1 1 1.4-1.4l2.5 2.5 6.1-6.1a1 1 0 1 1 1.4 1.4l-6.8 6.8a1 1 0 0 1-.7.3z"/></svg>`,
   info: `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zm0 3.2a1.15 1.15 0 1 1 0 2.3 1.15 1.15 0 0 1 0-2.3zM11 11h2v6h-2v-6z"/></svg>`,
-  flag: `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M6 3a1 1 0 0 1 1 1v.4c1.6-.9 3.3-.9 5.1 0 1.5.7 2.9.8 4.5.1a1 1 0 0 1 1.4.9v8a1 1 0 0 1-.6.9c-2.1 1-4.1.9-6.1-.1-1.5-.7-2.8-.7-4.3.2V20a1 1 0 1 1-2 0V4a1 1 0 0 1 1-1z"/></svg>`,
 };
 
 function initials(name) {
@@ -176,7 +254,7 @@ function providerAvatar(provider) {
 function parseFreeGb(value) {
   if (!value) return -1;
   const normalized = value.toLowerCase();
-  if (normalized.includes("self-hosted")) return 9999;
+  if (normalized.includes("self-hosted")) return SELF_HOSTED_GB;
   if (normalized.includes("none") || normalized.includes("n/a")) return 0;
   const match = normalized.match(/([\d.]+)\s*(tb|gb|mb)/);
   if (!match) return -1;
@@ -185,26 +263,6 @@ function parseFreeGb(value) {
   if (unit === "tb") return amount * 1024;
   if (unit === "mb") return amount / 1024;
   return amount;
-}
-
-function parsePriceSortValue(raw) {
-  if (raw == null) return Number.POSITIVE_INFINITY;
-  const text = String(raw).trim().toLowerCase();
-  if (!text || text === "—" || text === "–" || text === "-" || text === "n/a") {
-    return Number.POSITIVE_INFINITY;
-  }
-  if (text.startsWith("free")) return 0;
-  if (
-    text === "premium" ||
-    text === "host cost" ||
-    text === "varies" ||
-    text === "bundle"
-  ) {
-    return Number.POSITIVE_INFINITY;
-  }
-  const match = text.replace(/,/g, "").match(/([\d.]+)/);
-  if (!match) return Number.POSITIVE_INFINITY;
-  return Number(match[1]);
 }
 
 function formatPriceDisplay(raw) {
@@ -303,20 +361,48 @@ function priceView(raw) {
 
 function priceHtml(raw) {
   const { text, tip } = priceView(raw);
-  if (!tip) return `<span class="value">${escapeHtml(text)}</span>`;
-  return `<span class="value has-tip" tabindex="0" data-tip="${escapeHtml(tip)}">${escapeHtml(text)}</span>`;
+  const label = escapeHtml(text).replace(/ one-time$/, '<small class="price-suffix"> one-time</small>');
+  if (!tip) return `<span class="value">${label}</span>`;
+  return `<span class="value has-tip" tabindex="0" data-tip="${escapeHtml(tip)}">${label}</span>`;
 }
 
-/** Sort key in EUR so $5 and €5 aren't treated as equal. */
-function priceSortValue(raw) {
+function planPriceRank(raw) {
   const parsed = parsePrice(raw);
-  // One-time (lifetime) prices aren't monthly, so they sort after every monthly price.
-  if (parsed?.oneTime) return Number.MAX_SAFE_INTEGER;
-  if (parsed) {
-    const eur = convertAmount(parsed.amount, parsed.currency, "EUR");
-    if (eur != null) return eur;
+  if (!parsed) return NO_PLAN_RANK;
+  const eur = convertAmount(parsed.amount, parsed.currency, "EUR") ?? parsed.amount;
+  return parsed.oneTime ? ONE_TIME_RANK + eur : eur;
+}
+
+function terabytes(gb) {
+  return gb >= 1024 ? gb / 1024 : gb / 1000;
+}
+
+function scalePrice(raw, factor) {
+  return String(raw).replace(/\d+(?:\.\d+)?/, (amount) => (Number(amount) * factor).toFixed(2));
+}
+
+function planForSize(provider, needGb) {
+  const freeGb = parseFreeGb(provider.free_storage);
+  if (freeGb >= needGb && freeGb < SELF_HOSTED_GB) {
+    return { kind: "free", gb: freeGb, raw: "", rank: 0 };
   }
-  return parsePriceSortValue(raw);
+  if (provider.pay_per_tb) {
+    const billedGb = Math.max(needGb, provider.pay_minimum_gb ?? 0);
+    const raw = scalePrice(provider.pay_per_tb, terabytes(billedGb));
+    return { kind: "usage", gb: billedGb, raw, rank: planPriceRank(raw) };
+  }
+  const plans = pricingTiers([provider], { withDefaults: false })
+    .filter((tier) => tier.gb >= needGb)
+    .map((tier) => {
+      const raw = getPricingValue(provider, tier.id);
+      return { kind: "plan", gb: tier.gb, label: tier.label, raw, rank: planPriceRank(raw) };
+    })
+    .sort((a, b) => a.rank - b.rank || b.gb - a.gb);
+  return plans[0] ?? null;
+}
+
+function planRank(provider, needGb) {
+  return planForSize(provider, needGb)?.rank ?? NO_PLAN_RANK;
 }
 
 function seedRates() {
@@ -358,7 +444,7 @@ async function loadLiveRates() {
     } catch {
       // Storage unavailable; we'll just fetch again next visit.
     }
-    if (state.showPricing || isPriceSort()) render();
+    if (state.showPricing || state.view === "compare") render();
   } catch {
     // Offline or blocked: keep the saved rates.
   }
@@ -399,18 +485,6 @@ function getPricingValue(provider, tierId) {
   return "";
 }
 
-function priceForTier(provider, tierId) {
-  return priceSortValue(getPricingValue(provider, tierId));
-}
-
-function isPriceSort(sortValue = state.sort) {
-  return String(sortValue).startsWith("price-");
-}
-
-function priceSortTierId(sortValue = state.sort) {
-  return String(sortValue).replace(/^price-/, "");
-}
-
 function hasFreeTier(provider) {
   const gb = parseFreeGb(provider.free_storage);
   return gb > 0 || /self-hosted/i.test(provider.free_storage);
@@ -424,10 +498,10 @@ function getNote(provider, featureId) {
   return provider.features?.[featureId]?.note ?? "";
 }
 
-function matchesFeatureRequirement(provider, featureId) {
+function matchesFeatureRequirement(provider, featureId, strictYes = state.strictYes) {
   const status = getStatus(provider, featureId);
   // E2EE is always full Yes only — Partial (paid add-on / vault-only) does not count
-  if (featureId === "e2ee" || state.strictYes) return status === "yes";
+  if (featureId === "e2ee" || strictYes) return status === "yes";
   return status === "yes" || status === "partial";
 }
 
@@ -454,7 +528,7 @@ function storageStops() {
   const sizes = new Set(pricingTiers(undefined, { withDefaults: false }).map((tier) => tier.gb));
   for (const provider of state.data.providers) {
     const free = parseFreeGb(provider.free_storage);
-    if (free > 0 && free < 9999) sizes.add(free);
+    if (free > 0 && free < SELF_HOSTED_GB) sizes.add(free);
   }
   return [...sizes].sort((a, b) => a - b);
 }
@@ -465,19 +539,22 @@ function formatGb(gb) {
   return `${+gb.toFixed(2)} GB`;
 }
 
-function storageRangeActive() {
-  return state.storageMin != null || state.storageMax != null;
+function storageRangeActive(filters = state) {
+  return filters.storageMin != null || filters.storageMax != null;
 }
 
-function inStorageRange(gb) {
-  return (state.storageMin == null || gb >= state.storageMin) && (state.storageMax == null || gb <= state.storageMax);
+function inStorageRange(gb, filters = state) {
+  return (
+    (filters.storageMin == null || gb >= filters.storageMin) &&
+    (filters.storageMax == null || gb <= filters.storageMax)
+  );
 }
 
 /** Plan sizes a provider offers: priced tiers plus its free plan. */
 function providerSizes(provider) {
   const sizes = pricingTiers([provider], { withDefaults: false }).map((tier) => tier.gb);
   const free = parseFreeGb(provider.free_storage);
-  if (free > 0 && free < 9999) sizes.push(free);
+  if (free > 0 && free < SELF_HOSTED_GB) sizes.push(free);
   return sizes;
 }
 
@@ -543,10 +620,16 @@ function onStorageInput(event) {
   render();
 }
 
-function getFilteredProviders() {
-  const query = state.search.trim().toLowerCase();
+function fileLimitGb(provider) {
+  const text = String(provider.file_limit ?? "").toLowerCase();
+  if (text.includes("no limit")) return Number.MAX_VALUE;
+  return parseFreeGb(text);
+}
 
-  let list = state.data.providers.filter((provider) => {
+function filterProviders(filters = state) {
+  const query = filters.search.trim().toLowerCase();
+
+  return state.data.providers.filter((provider) => {
     if (query) {
       const haystack = [
         provider.name,
@@ -566,41 +649,44 @@ function getFilteredProviders() {
       if (!haystack.includes(query)) return false;
     }
 
-    if (state.regions.size) {
-      if (!state.regions.has(provider.region)) return false;
+    if (filters.regions.size) {
+      if (!filters.regions.has(provider.region)) return false;
     } else if (provider.region === "Self-hosted") {
       // Self-hosted is opt-in via the region chip
       return false;
     }
-    if (state.freeTierOnly && !hasFreeTier(provider)) return false;
-    if (state.hideNotRecommended && provider.not_recommended) return false;
-    if (storageRangeActive() && !providerSizes(provider).some(inStorageRange)) return false;
+    if (filters.freeTierOnly && !hasFreeTier(provider)) return false;
+    if (filters.hideNotRecommended && provider.not_recommended) return false;
+    if (storageRangeActive(filters) && !providerSizes(provider).some((gb) => inStorageRange(gb, filters))) {
+      return false;
+    }
 
-    for (const featureId of state.requiredFeatures) {
-      if (!matchesFeatureRequirement(provider, featureId)) return false;
+    for (const featureId of filters.requiredFeatures) {
+      if (!matchesFeatureRequirement(provider, featureId, filters.strictYes)) return false;
     }
 
     return true;
   });
+}
+
+function getFilteredProviders() {
+  const list = filterProviders();
 
   const sorters = {
     "name-asc": (a, b) => a.name.localeCompare(b.name),
     "name-desc": (a, b) => b.name.localeCompare(a.name),
     "score-desc": (a, b) => scoreProvider(b) - scoreProvider(a) || a.name.localeCompare(b.name),
     region: (a, b) => a.region.localeCompare(b.region) || a.name.localeCompare(b.name),
+    "file-desc": (a, b) => fileLimitGb(b) - fileLimitGb(a) || a.name.localeCompare(b.name),
     "free-desc": (a, b) => parseFreeGb(b.free_storage) - parseFreeGb(a.free_storage) || a.name.localeCompare(b.name),
   };
 
-  if (isPriceSort()) {
-    const tierId = priceSortTierId();
-    list = [...list].sort(
-      (a, b) =>
-        priceForTier(a, tierId) - priceForTier(b, tierId) || a.name.localeCompare(b.name)
-    );
-  } else {
-    list = [...list].sort(sorters[state.sort] ?? sorters["name-asc"]);
+  if (state.sort === "price") {
+    const needGb = state.needGb ?? DEFAULT_NEED_GB;
+    const ranks = new Map(list.map((provider) => [provider.id, planRank(provider, needGb)]));
+    return list.sort((a, b) => ranks.get(a.id) - ranks.get(b.id) || a.name.localeCompare(b.name));
   }
-  return list;
+  return list.sort(sorters[state.sort] ?? sorters["name-asc"]);
 }
 
 function reportLink(provider, className = "report-link") {
@@ -708,7 +794,7 @@ function toggleShortlist(providerId) {
     state.shortlist.delete(providerId);
   } else {
     if (state.shortlist.size >= maxCompare()) {
-      alert(`You can compare up to ${maxCompare()} providers at once.`);
+      showToast(`You can compare up to ${maxCompare()} providers at once.`);
       return;
     }
     state.shortlist.add(providerId);
@@ -736,7 +822,7 @@ function statusPill(status, note, { showNote = true } = {}) {
     <div class="status-cell">
       <span${tipAttrs}>
         <i class="dot ${status}" aria-hidden="true"></i>
-        ${label}
+        <span class="status-text">${label}</span>
       </span>
       ${visibleNote}
     </div>
@@ -780,74 +866,64 @@ function notRecommendedBadge(provider) {
   return `<span class="not-recommended-badge" title="Marked not recommended">Not recommended</span>`;
 }
 
-function providerCell(provider, { compact = false } = {}) {
+function noticeTags(provider) {
+  const id = escapeHtml(provider.id);
+  const tag = (label, tip) =>
+    `<button type="button" class="notice-tag has-tip" data-action="details" data-id="${id}" data-tip="${escapeHtml(tip)}">${escapeHtml(label)}</button>`;
+  const tags = [
+    notRecommendedBadge(provider),
+    provider.important_note
+      ? tag(provider.important_note_label || "Important", importantNoteTeaser(provider.important_note))
+      : "",
+    provider.speed_warning ? tag("Speed limit", provider.speed_warning) : "",
+  ].join("");
+  return tags ? `<div class="provider-tags">${tags}</div>` : "";
+}
+
+function providerCell(provider) {
+  const id = escapeHtml(provider.id);
+  const name = escapeHtml(provider.name);
   const shortlisted = state.shortlist.has(provider.id);
-  const badge = notRecommendedBadge(provider);
+  const compareLabel = shortlisted ? "Remove from shortlist" : "Add to shortlist";
   return `
-    <div class="provider-cell${provider.not_recommended ? " has-not-recommended" : ""}">
+    <div class="provider-cell">
       ${providerAvatar(provider)}
       <div class="provider-meta">
-        <span class="provider-name">
-          <span class="provider-name-text">${escapeHtml(provider.name)}</span>
-        </span>
+        <button type="button" class="provider-name" data-action="details" data-id="${id}">${name}</button>
         <span class="provider-sub">${escapeHtml(provider.hq)}</span>
-        ${badge}
       </div>
-      ${
-        compact
-          ? ""
-          : `<div class="provider-aside">
-              <div class="row-actions">
-                <button
-                  type="button"
-                  class="icon-action ${shortlisted ? "is-active" : ""}"
-                  data-action="shortlist"
-                  data-id="${provider.id}"
-                  title="${shortlisted ? "Remove from shortlist" : "Add to shortlist"}"
-                  aria-label="${shortlisted ? "Remove from shortlist" : "Add to shortlist"}"
-                  aria-pressed="${shortlisted}"
-                >${shortlisted ? UI_ICONS.check : UI_ICONS.plus}</button>
-                <button
-                  type="button"
-                  class="icon-action"
-                  data-action="details"
-                  data-id="${provider.id}"
-                  title="Details"
-                  aria-label="Details"
-                >${UI_ICONS.info}</button>
-                <button
-                  type="button"
-                  class="icon-action icon-report"
-                  data-action="report"
-                  data-id="${provider.id}"
-                  title="Report wrong info"
-                  aria-label="Report wrong info about ${escapeHtml(provider.name)}"
-                >${UI_ICONS.flag}</button>
-              </div>
-            </div>`
-      }
-      ${
-        provider.speed_warning || provider.important_note
-          ? `<div class="provider-extras">${speedWarning(provider)}${importantNote(provider)}</div>`
-          : ""
-      }
+      <div class="row-actions">
+        <button
+          type="button"
+          class="icon-action ${shortlisted ? "is-active" : ""}"
+          data-action="shortlist"
+          data-id="${id}"
+          title="${compareLabel}"
+          aria-label="${compareLabel}: ${name}"
+          aria-pressed="${shortlisted}"
+        >${shortlisted ? UI_ICONS.check : UI_ICONS.plus}</button>
+        <button
+          type="button"
+          class="icon-action"
+          data-action="details"
+          data-id="${id}"
+          title="Details"
+          aria-label="Details: ${name}"
+        >${UI_ICONS.info}</button>
+      </div>
+      ${noticeTags(provider)}
     </div>
   `;
 }
 
-function bandwidthTip(value) {
-  if (!value) return BANDWIDTH_LABEL_TIP;
-  return BANDWIDTH_TIPS[value] || BANDWIDTH_LABEL_TIP;
-}
-
 function tippedValue(value, tip) {
   const text = escapeHtml(value || "—");
+  if (!tip) return `<span class="value">${text}</span>`;
   return `<span class="value has-tip" tabindex="0" data-tip="${escapeHtml(tip)}">${text}</span>`;
 }
 
 function bandwidthValue(provider) {
-  const value = provider.bandwidth || "—";
-  return tippedValue(value, bandwidthTip(provider.bandwidth));
+  return tippedValue(provider.bandwidth, BANDWIDTH_TIPS[provider.bandwidth]);
 }
 
 function tipLabel(text, tip) {
@@ -864,33 +940,26 @@ function bandwidthLabel() {
 }
 
 function fileLimitLabel() {
-  return tipLabel("File", FILE_LIMIT_LABEL_TIP);
-}
-
-function fileLimitTip(provider) {
-  if (provider.file_limit_tip) return provider.file_limit_tip;
-  return FILE_LIMIT_LABEL_TIP;
+  return tipLabel("Max file", FILE_LIMIT_LABEL_TIP);
 }
 
 function fileLimitValue(provider) {
-  return tippedValue(provider.file_limit || "—", fileLimitTip(provider));
+  return tippedValue(provider.file_limit, provider.file_limit_tip);
 }
 
-function limitsCell(provider) {
+function limitRows(provider) {
   return `
-    <div class="limits-cell">
-      <div class="limit-row">
-        <span class="label">Free</span>
-        <span class="value">${escapeHtml(provider.free_storage || "—")}</span>
-      </div>
-      <div class="limit-row">
-        ${bandwidthLabel()}
-        ${bandwidthValue(provider)}
-      </div>
-      <div class="limit-row">
-        ${fileLimitLabel()}
-        ${fileLimitValue(provider)}
-      </div>
+    <div class="limit-row">
+      <span class="label">Free</span>
+      <span class="value">${escapeHtml(provider.free_storage || "—")}</span>
+    </div>
+    <div class="limit-row">
+      ${bandwidthLabel()}
+      ${bandwidthValue(provider)}
+    </div>
+    <div class="limit-row">
+      ${fileLimitLabel()}
+      ${fileLimitValue(provider)}
     </div>
   `;
 }
@@ -930,17 +999,33 @@ function pricingTiers(providers = state.data?.providers ?? [], { withDefaults = 
   return [...byGb.values()].sort((a, b) => a.gb - b.gb);
 }
 
-function fillPriceSortOptions() {
-  const group = $("sort-price-group");
-  if (!group) return;
-  const tiers = pricingTiers();
-  group.hidden = tiers.length === 0;
-  group.innerHTML = tiers
-    .map(
-      (tier) =>
-        `<option value="price-${tier.id}">Price /mo · ${escapeHtml(tier.label)}</option>`
-    )
-    .join("");
+function fillNeedOptions() {
+  $("need").innerHTML = `<option value="">Any size</option>${NEED_SIZES.map(
+    (gb) => `<option value="${gb}">${formatGb(gb)}</option>`
+  ).join("")}`;
+}
+
+function snapNeed(gb) {
+  if (!gb) return null;
+  return NEED_SIZES.find((size) => size >= gb) ?? NEED_SIZES.at(-1);
+}
+
+function setNeed(gb) {
+  state.needGb = gb;
+  if (gb) {
+    state.showPricing = true;
+    state.sort = "price";
+  } else if (state.sort === "price") {
+    state.sort = "name-asc";
+  }
+}
+
+function setSort(value) {
+  state.sort = value;
+  if (value === "price") {
+    state.needGb ??= DEFAULT_NEED_GB;
+    state.showPricing = true;
+  }
 }
 
 function enablePricingView() {
@@ -950,55 +1035,122 @@ function enablePricingView() {
   if (checkbox) checkbox.checked = true;
 }
 
-const PRICING_ROW_LIMIT = 6;
+const BROWSE_PRICE_ROWS = 3;
+const DETAIL_PRICE_ROWS = 8;
+const INLINE_NOTE_LENGTH = 40;
+const UNLIMITED_DISTANCE = 1.5;
 
-function pricingCell(provider) {
-  const tiers = (
-    state.showUnavailableSizes ? pricingTiers() : pricingTiers([provider], { withDefaults: false })
-  ).filter((tier) => !storageRangeActive() || inStorageRange(tier.gb));
-  // Optional free-text caveat from providers.json, e.g. "Billed yearly only".
-  const note = provider.pricing_note
-    ? `<p class="pricing-note">${escapeHtml(provider.pricing_note)}</p>`
-    : "";
-  // The free plan comes from free_storage, so it isn't duplicated in pricing.
-  const freeGb = parseFreeGb(provider.free_storage);
-  const freeRow =
-    freeGb > 0 && freeGb < 9999 && (!storageRangeActive() || inStorageRange(freeGb))
-      ? `<div class="limit-row free-row">
-          <span class="label">${escapeHtml(provider.free_storage)}</span>
-          <span class="value">Free</span>
-        </div>`
-      : "";
-  if (!tiers.length) {
-    return `<div class="limits-cell pricing-cell">${freeRow}${note || (freeRow ? "" : `<span class="value">—</span>`)}</div>`;
+function focusSizeGb() {
+  const wanted = state.needGb ?? DEFAULT_NEED_GB;
+  return Math.min(Math.max(wanted, state.storageMin ?? 0), state.storageMax ?? Number.POSITIVE_INFINITY);
+}
+
+function keyTiers(tiers, limit) {
+  if (tiers.length <= limit + 1) return tiers;
+  const focus = focusSizeGb();
+  const distance = (tier) =>
+    Number.isFinite(tier.gb) ? Math.abs(Math.log2(tier.gb / focus)) : UNLIMITED_DISTANCE;
+  const closest = new Set([...tiers].sort((a, b) => distance(a) - distance(b)).slice(0, limit));
+  return tiers.filter((tier) => closest.has(tier));
+}
+
+function pricingNote(provider, shorten) {
+  const text = provider.pricing_note;
+  if (!text) return "";
+  if (!shorten || text.length <= INLINE_NOTE_LENGTH) {
+    return `<p class="pricing-note">${escapeHtml(text)}</p>`;
   }
-  // Long plan lists (FileLu has 15) show the first few with a "Show more" toggle.
-  // "All sizes" mode is exempt: there the full aligned grid is the point.
-  const expanded = state.showUnavailableSizes || state.expandedPricing.has(provider.id);
-  const visible = expanded ? tiers : tiers.slice(0, PRICING_ROW_LIMIT);
+  return `<button type="button" class="more-prices has-tip" data-action="details" data-id="${escapeHtml(provider.id)}" data-tip="${escapeHtml(text)}">Price notes</button>`;
+}
+
+function pricingCell(
+  provider,
+  { limit = DETAIL_PRICE_ROWS, shortenNote = false, allSizes = state.showUnavailableSizes } = {}
+) {
+  const tiers = (allSizes ? pricingTiers() : pricingTiers([provider], { withDefaults: false })).filter(
+    (tier) => !storageRangeActive() || inStorageRange(tier.gb)
+  );
+  const note = pricingNote(provider, shortenNote);
+  if (!tiers.length) {
+    return `<div class="limits-cell pricing-cell">${note || `<span class="value">—</span>`}</div>`;
+  }
+
+  const expanded = allSizes || state.expandedPricing.has(provider.id);
+  const shortList = keyTiers(tiers, limit);
+  const visible = expanded ? tiers : shortList;
+  const match = state.needGb ? planForSize(provider, state.needGb) : null;
   const rows = visible
-    .map((tier) => {
-      return `
-        <div class="limit-row">
+    .map(
+      (tier) => `
+        <div class="limit-row${match?.kind === "plan" && match.gb === tier.gb ? " is-match" : ""}">
           <span class="label">${escapeHtml(tier.label)}</span>
           ${priceHtml(getPricingValue(provider, tier.id))}
         </div>
-      `;
-    })
+      `
+    )
     .join("");
-  const hiddenCount = tiers.length - visible.length;
+  const hiddenCount = tiers.length - shortList.length;
   const toggle =
-    !state.showUnavailableSizes && tiers.length > PRICING_ROW_LIMIT
+    !allSizes && hiddenCount > 0
       ? `<button type="button" class="more-prices" data-action="more-prices" data-id="${escapeHtml(provider.id)}"
-          aria-expanded="${expanded}">${expanded ? "Show fewer" : `Show ${hiddenCount} more`}</button>`
+          aria-expanded="${expanded}">${expanded ? "Show fewer" : `+${hiddenCount} more`}</button>`
       : "";
 
   return `
     <div class="limits-cell pricing-cell">
-      ${freeRow}
       ${rows}
-      ${toggle}
-      ${note}
+      ${toggle || note ? `<div class="pricing-foot">${toggle}${note}</div>` : ""}
+    </div>
+  `;
+}
+
+function planSizeText(plan) {
+  if (plan.kind === "free") return `${formatGb(plan.gb)} free plan`;
+  const size = plan.kind === "usage" ? "Pay per use" : `${plan.label} plan`;
+  const showRate = Number.isFinite(plan.gb) && terabytes(plan.gb) !== 1 && !parsePrice(plan.raw)?.oneTime;
+  if (!showRate) return size;
+  return `${size} · ${priceView(scalePrice(plan.raw, 1 / terabytes(plan.gb))).text}/TB`;
+}
+
+function planFit(provider, plan, { lowest = false } = {}) {
+  if (!plan) {
+    const largest = pricingTiers([provider], { withDefaults: false }).at(-1);
+    return `
+      <div class="plan-fit is-none">
+        <p class="plan-price">No plan this big</p>
+        ${largest ? `<p class="plan-size">Largest is ${escapeHtml(largest.label)}</p>` : ""}
+      </div>
+    `;
+  }
+  const perMonth = plan.kind !== "free" && !parsePrice(plan.raw)?.oneTime;
+  return `
+    <div class="plan-fit">
+      <p class="plan-price">
+        ${plan.kind === "free" ? `<span class="value">Free</span>` : priceHtml(plan.raw)}
+        ${perMonth ? `<small>/mo</small>` : ""}
+        ${lowest ? `<span class="plan-badge">Lowest</span>` : ""}
+      </p>
+      <p class="plan-size">${escapeHtml(planSizeText(plan))}</p>
+    </div>
+  `;
+}
+
+function lowestPlanRank(plans) {
+  return Math.min(...plans.map((plan) => plan?.rank ?? NO_PLAN_RANK));
+}
+
+function needCell(provider, plan, lowestRank) {
+  const planCount = pricingTiers([provider], { withDefaults: false }).length;
+  const lowest = plan != null && plan.rank > 0 && plan.rank < ONE_TIME_RANK && plan.rank === lowestRank;
+  const allPlans =
+    planCount > 1 && !provider.pay_per_tb
+      ? `<button type="button" class="more-prices" data-action="details" data-id="${escapeHtml(provider.id)}">${planCount} plans</button>`
+      : "";
+  const foot = allPlans + pricingNote(provider, true);
+  return `
+    <div class="pricing-cell">
+      ${planFit(provider, plan, { lowest })}
+      ${foot ? `<div class="pricing-foot">${foot}</div>` : ""}
     </div>
   `;
 }
@@ -1117,55 +1269,93 @@ function renderFilterControls() {
     .join("");
 }
 
+function sortHead(label, tip, className, sort, reverse = "name-asc") {
+  const active = state.sort === sort || (sort === "name-asc" && state.sort === "name-desc");
+  const descending = state.sort.endsWith("-desc");
+  const next = state.sort === sort ? reverse : sort;
+  const tipAttrs = tip ? ` data-tip="${escapeHtml(tip)}"` : "";
+  return `
+    <th scope="col" role="columnheader" class="${className}"${
+      active ? ` aria-sort="${descending ? "descending" : "ascending"}"` : ""
+    }>
+      <button type="button" class="sort-head" data-action="sort" data-id="${sort}" data-next="${next}"${tipAttrs}>${escapeHtml(label)}<i class="sort-arrow" aria-hidden="true"></i></button>
+    </th>
+  `;
+}
+
+function columnHead(label, tip, className) {
+  return `
+    <th scope="col" role="columnheader" class="${className}">
+      <span class="has-tip" tabindex="0" data-tip="${escapeHtml(tip)}">${escapeHtml(label)}</span>
+    </th>
+  `;
+}
+
+function browseCell(label, className, html) {
+  return `<td role="cell" class="${className}" data-label="${escapeHtml(label)}">${html}</td>`;
+}
+
 function renderBrowseTable(providers) {
   const table = $("browse-table");
   const thead = table.querySelector("thead");
   const tbody = table.querySelector("tbody");
   const features = state.data.features;
+  const needGb = state.showPricing ? state.needGb : null;
+  const currencyLabel = state.currency === "ORIGINAL" ? "" : ` · ${state.currency}`;
+  const priceLabel = `${needGb ? `Price for ${formatGb(needGb)}` : "Price / month"}${currencyLabel}`;
+  const plans = new Map(needGb ? providers.map((provider) => [provider.id, planForSize(provider, needGb)]) : []);
+  const lowestRank = lowestPlanRank([...plans.values()]);
+  table.classList.toggle("has-pricing", state.showPricing);
 
   thead.innerHTML = `
-    <tr>
-      <th scope="col" class="col-provider">Provider</th>
-      <th scope="col" class="col-limits">Free &amp; limits</th>
-      ${
-        state.showPricing
-          ? `<th scope="col" class="col-pricing">Price / month${
-              state.currency === "ORIGINAL" ? "" : ` · ${escapeHtml(state.currency)}`
-            }</th>`
-          : ""
-      }
+    <tr role="row">
+      ${sortHead("Provider", "", "col-provider", "name-asc", "name-desc")}
+      ${sortHead("Free", "Storage included without paying. Click to sort.", "col-limit", "free-desc")}
+      ${columnHead("Traffic", BANDWIDTH_LABEL_TIP, "col-limit")}
+      ${sortHead("Max file", `${FILE_LIMIT_LABEL_TIP} Click to sort.`, "col-limit", "file-desc")}
+      ${state.showPricing ? sortHead(priceLabel, "Click to sort by lowest price.", "col-pricing", "price") : ""}
       ${features
-        .map(
-          (feature) => `
-        <th scope="col" title="${escapeHtml(feature.description)}">
-          ${escapeHtml(feature.short || feature.label)}
-        </th>
-      `
-        )
+        .map((feature) => columnHead(feature.short || feature.label, feature.description, "col-feature"))
         .join("")}
     </tr>
   `;
 
   tbody.innerHTML = providers
     .map((provider, index) => {
+      const rowClass = [
+        state.shortlist.has(provider.id) ? "is-shortlisted" : "",
+        provider.not_recommended ? "is-not-recommended" : "",
+        needGb && !plans.get(provider.id) ? "is-unfit" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const free = `<span class="value">${escapeHtml(provider.free_storage || "—")}</span>`;
+      const pricing = state.showPricing
+        ? browseCell(
+            priceLabel,
+            "col-pricing",
+            needGb
+              ? needCell(provider, plans.get(provider.id), lowestRank)
+              : pricingCell(provider, { limit: BROWSE_PRICE_ROWS, shortenNote: true })
+          )
+        : "";
       const cells = features
-        .map((feature) => {
-          const status = getStatus(provider, feature.id);
-          const note = getNote(provider, feature.id);
-          return `<td>${statusPill(status, note, { showNote: false })}</td>`;
-        })
+        .map((feature) =>
+          browseCell(
+            feature.short || feature.label,
+            "col-feature",
+            statusPill(getStatus(provider, feature.id), getNote(provider, feature.id), { showNote: false })
+          )
+        )
         .join("");
 
       return `
-        <tr class="${[
-          state.shortlist.has(provider.id) ? "is-shortlisted" : "",
-          provider.not_recommended ? "is-not-recommended" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}" data-provider-row="${provider.id}" style="--i:${index}">
-          <th scope="row" class="col-provider">${providerCell(provider)}</th>
-          <td class="col-limits">${limitsCell(provider)}</td>
-          ${state.showPricing ? `<td class="col-pricing">${pricingCell(provider)}</td>` : ""}
+        <tr role="row" class="${rowClass}" data-provider-row="${escapeHtml(provider.id)}" style="--i:${index}">
+          <th scope="row" role="rowheader" class="col-provider">${providerCell(provider)}</th>
+          ${browseCell("Free", "col-limit", free)}
+          ${browseCell("Traffic", "col-limit", bandwidthValue(provider))}
+          ${browseCell("Max file", "col-limit", fileLimitValue(provider))}
+          ${pricing}
           ${cells}
         </tr>
       `;
@@ -1173,25 +1363,79 @@ function renderBrowseTable(providers) {
     .join("");
 }
 
-function renderCompareTable() {
-  const selected = state.data.providers.filter((p) => state.shortlist.has(p.id));
-  const empty = $("compare-empty");
-  const wrap = $("compare-wrap");
-  const table = $("compare-table");
+function shortlistedProviders() {
+  return [...state.shortlist].map((id) => state.data.providers.find((p) => p.id === id)).filter(Boolean);
+}
 
-  if (selected.length < 2) {
-    empty.hidden = false;
-    wrap.hidden = true;
-    return;
+function onlyMatch(providers, test) {
+  const matches = providers.filter(test);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+function clearLeader(providers, score) {
+  const ranked = [...providers].sort((a, b) => score(b) - score(a));
+  return ranked.length > 1 && score(ranked[0]) > score(ranked[1]) ? ranked[0] : null;
+}
+
+function freeGb(provider) {
+  const gb = parseFreeGb(provider.free_storage);
+  return gb > 0 && gb < SELF_HOSTED_GB ? gb : 0;
+}
+
+function featureInText(feature) {
+  return feature.label.replace(/^[A-Z](?=[a-z]+( |$))/, (letter) => letter.toLowerCase());
+}
+
+function compareInsights(selected) {
+  const insights = new Map(selected.map((provider) => [provider.id, { good: [], bad: [] }]));
+  const add = (provider, kind, text) => {
+    if (provider) insights.get(provider.id)[kind].push(text);
+  };
+
+  const needGb = state.needGb ?? COMPARE_NEED_GB;
+  const size = formatGb(needGb);
+  const rank = (provider) => planRank(provider, needGb);
+  add(
+    clearLeader(selected.filter((provider) => rank(provider) < ONE_TIME_RANK), (provider) => -rank(provider)),
+    "good",
+    `Cheapest for ${size}`
+  );
+  add(clearLeader(selected, freeGb), "good", "Most free storage");
+
+  for (const feature of state.data.features) {
+    const has = (status) => (provider) => getStatus(provider, feature.id) === status;
+    const full = selected.some(has("partial")) ? "full " : "";
+    add(onlyMatch(selected, has("yes")), "good", `Only one with ${full}${featureInText(feature)}`);
+    add(onlyMatch(selected, has("no")), "bad", `No ${featureInText(feature)}`);
   }
 
-  empty.hidden = true;
-  wrap.hidden = false;
+  for (const provider of selected) {
+    const fileGb = fileLimitGb(provider);
+    if (rank(provider) === NO_PLAN_RANK && provider.region !== "Self-hosted") add(provider, "bad", `No ${size} plan`);
+    if (fileGb > 0 && fileGb <= SMALL_FILE_LIMIT_GB) add(provider, "bad", `${provider.file_limit} max file`);
+    if (provider.speed_warning) add(provider, "bad", "Speed limit");
+  }
+  return insights;
+}
 
-  const thead = table.querySelector("thead");
-  const tbody = table.querySelector("tbody");
+function verdictList(items, kind) {
+  if (!items.length) return `<span class="value">—</span>`;
+  return `<ul class="verdicts ${kind}">${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`;
+}
 
-  thead.innerHTML = `
+function renderCompareTable() {
+  const selected = shortlistedProviders();
+  const table = $("compare-table");
+  const enough = selected.length >= 2;
+  $("compare-empty").hidden = enough;
+  $("compare-wrap").hidden = !enough;
+  $("compare-bar").hidden = !enough;
+  if (!enough) return;
+
+  table.style.setProperty("--cols", selected.length);
+  $("compare-wrap").classList.toggle("is-wide", selected.length > COMPARE_FIT_COLUMNS);
+
+  table.querySelector("thead").innerHTML = `
     <tr>
       <th scope="col">Feature</th>
       ${selected
@@ -1199,10 +1443,15 @@ function renderCompareTable() {
           (provider) => `
         <th scope="col" class="compare-provider${provider.not_recommended ? " is-not-recommended" : ""}">
           <div class="compare-provider-head">
-            <a class="provider-name-text" href="${escapeHtml(provider.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(provider.name)}</a>
+            ${providerAvatar(provider)}
+            <button type="button" class="provider-name-text compare-name" data-action="details" data-id="${escapeHtml(provider.id)}">${escapeHtml(provider.name)}</button>
+            <button type="button" class="compare-remove" data-action="shortlist" data-id="${escapeHtml(provider.id)}" aria-label="Remove ${escapeHtml(provider.name)}" title="Remove">×</button>
             ${notRecommendedBadge(provider)}
-            <div class="provider-sub">${escapeHtml(provider.region)}</div>
-            ${reportLink(provider)}
+            <div class="provider-sub">${escapeHtml(provider.hq)}</div>
+            <div class="compare-links">
+              <a class="report-link" href="${escapeHtml(provider.url)}" target="_blank" rel="noopener noreferrer">Visit site</a>
+              ${reportLink(provider)}
+            </div>
           </div>
         </th>
       `
@@ -1211,26 +1460,78 @@ function renderCompareTable() {
     </tr>
   `;
 
-  const limitRows = [
+  const insights = compareInsights(selected);
+  const verdictRow = (label, kind) => ({
+    label,
+    description: "Next to the others here.",
+    applies: (provider) => insights.get(provider.id)[kind].length > 0,
+    render: (provider) => verdictList(insights.get(provider.id)[kind], kind),
+  });
+
+  const currencyNote = state.currency === "ORIGINAL" ? "" : ` (${state.currency})`;
+  const rows = [verdictRow("Stands out for", "good"), verdictRow("Falls short on", "bad")];
+
+  if (state.needGb) {
+    const plans = new Map(selected.map((provider) => [provider.id, planForSize(provider, state.needGb)]));
+    rows.push({
+      label: `Price for ${formatGb(state.needGb)}${currencyNote}`,
+      description: "Cheapest plan with at least this much.",
+      render: (provider) => planFit(provider, plans.get(provider.id)),
+    });
+  }
+
+  rows.push(
     {
       label: "Free storage",
       description: "Storage included without paying.",
-      render: (provider) =>
-        `<span class="value">${escapeHtml(provider.free_storage || "—")}</span>`,
+      same: (provider) => provider.free_storage,
+      render: (provider) => `<span class="value">${escapeHtml(provider.free_storage || "—")}</span>`,
     },
     {
-      label: "Bandwidth",
-      description: BANDWIDTH_LABEL_TIP,
+      label: "Traffic",
+      description: "How much you can upload and download.",
+      same: (provider) => provider.bandwidth,
       render: (provider) => bandwidthValue(provider),
     },
     {
-      label: "File size limit",
-      description: FILE_LIMIT_LABEL_TIP,
+      label: "Max file",
+      description: "Largest single file you can upload.",
+      same: (provider) => provider.file_limit,
       render: (provider) => fileLimitValue(provider),
-    },
+    }
+  );
+
+  if (state.showPricing && state.showUnavailableSizes) {
+    for (const tier of pricingTiers(selected, { withDefaults: false })) {
+      if (storageRangeActive() && !inStorageRange(tier.gb)) continue;
+      rows.push({
+        label: `Price /mo · ${tier.label}${currencyNote}`,
+        description: "Month-to-month plan price for this capacity.",
+        render: (provider) => priceHtml(getPricingValue(provider, tier.id)),
+      });
+    }
+  } else if (state.showPricing) {
+    rows.push({
+      label: `Plans / month${currencyNote}`,
+      description: "Sizes each provider sells, with month-to-month prices.",
+      render: (provider) => pricingCell(provider),
+    });
+  }
+
+  for (const feature of state.data.features) {
+    rows.push({
+      label: feature.label,
+      description: feature.description,
+      same: (provider) => getStatus(provider, feature.id),
+      render: (provider) => statusPill(getStatus(provider, feature.id), getNote(provider, feature.id)),
+    });
+  }
+
+  rows.push(
     {
-      label: "Speed warning",
-      description: "Only shown when a provider throttles download speed.",
+      label: "Speed limit",
+      description: "Download throttling to know about.",
+      applies: (provider) => provider.speed_warning,
       render: (provider) =>
         provider.speed_warning
           ? `<div class="compare-speed">${speedWarning(provider)}</div>`
@@ -1238,36 +1539,25 @@ function renderCompareTable() {
     },
     {
       label: "Important note",
-      description: "Longer caveats that do not fit in a single feature cell.",
+      description: "Read before you sign up.",
+      applies: (provider) => provider.important_note,
       render: (provider) =>
         provider.important_note
           ? `<div class="compare-note">${importantNote(provider, { open: true })}</div>`
           : `<span class="value">—</span>`,
-    },
-  ];
-
-  if (state.showPricing) {
-    const currencyNote = state.currency === "ORIGINAL" ? "" : ` (${state.currency})`;
-    if (state.showUnavailableSizes) {
-      for (const tier of pricingTiers(selected, { withDefaults: false }).filter(
-        (t) => !storageRangeActive() || inStorageRange(t.gb)
-      )) {
-        limitRows.push({
-          label: `Price /mo · ${tier.label}${currencyNote}`,
-          description: "Month-to-month plan price for this capacity.",
-          render: (provider) => priceHtml(getPricingValue(provider, tier.id)),
-        });
-      }
-    } else {
-      limitRows.push({
-        label: `Plans / month${currencyNote}`,
-        description: "Sizes each provider sells, with month-to-month prices.",
-        render: (provider) => pricingCell(provider),
-      });
     }
-  }
+  );
 
-  const limitHtml = limitRows
+  const relevant = rows.filter((row) => !row.applies || selected.some(row.applies));
+  const identical = relevant.filter((row) => row.same && new Set(selected.map(row.same)).size === 1);
+  const visible = state.onlyDifferences ? relevant.filter((row) => !identical.includes(row)) : relevant;
+
+  $("compare-summary").textContent = `${selected.length} providers side by side`;
+  $("only-differences-count").textContent = `(${identical.length} identical ${identical.length === 1 ? "row" : "rows"}${
+    state.onlyDifferences ? " hidden" : ""
+  })`;
+
+  table.querySelector("tbody").innerHTML = visible
     .map(
       (row) => `
       <tr>
@@ -1282,32 +1572,6 @@ function renderCompareTable() {
     `
     )
     .join("");
-
-  const featureHtml = state.data.features
-    .map((feature) => {
-      const cells = selected
-        .map((provider) => {
-          const status = getStatus(provider, feature.id);
-          const note = getNote(provider, feature.id);
-          return `<td>${statusPill(status, note)}</td>`;
-        })
-        .join("");
-
-      return `
-        <tr>
-          <th scope="row">
-            <div class="feature-head">
-              <span>${escapeHtml(feature.label)}</span>
-              <small>${escapeHtml(feature.description)}</small>
-            </div>
-          </th>
-          ${cells}
-        </tr>
-      `;
-    })
-    .join("");
-
-  tbody.innerHTML = limitHtml + featureHtml;
 }
 
 function renderShortlistBar() {
@@ -1316,14 +1580,16 @@ function renderShortlistBar() {
   const count = state.shortlist.size;
   $("shortlist-count").textContent = String(count);
 
-  if (!count) {
+  if (!count || (state.view === "compare" && count > 1)) {
     bar.hidden = true;
     chips.innerHTML = "";
     return;
   }
 
   bar.hidden = false;
-  const selected = state.data.providers.filter((p) => state.shortlist.has(p.id));
+  $("open-compare").disabled = count < 2;
+  $("open-compare").textContent = count < 2 ? "Add one more to compare" : `Compare ${count}`;
+  const selected = shortlistedProviders();
   chips.innerHTML = selected
     .map(
       (provider) => `
@@ -1336,6 +1602,36 @@ function renderShortlistBar() {
     .join("");
 }
 
+function drawerSequence() {
+  const list = state.view === "compare" ? shortlistedProviders() : getFilteredProviders();
+  const known = list.some((provider) => provider.id === state.drawerProviderId);
+  return known ? list : state.data.providers;
+}
+
+function stepDrawer(step) {
+  const list = drawerSequence();
+  const index = list.findIndex((provider) => provider.id === state.drawerProviderId);
+  const next = list[(index + step + list.length) % list.length];
+  openDrawer(next.id);
+  $("drawer").querySelector(".drawer-panel").scrollTop = 0;
+  $("drawer-content").querySelector(`[data-action="drawer-step"][data-step="${step}"]`)?.focus();
+}
+
+function drawerNav() {
+  const list = drawerSequence();
+  if (list.length < 2) return "";
+  const index = list.findIndex((provider) => provider.id === state.drawerProviderId);
+  const button = (step, label, arrow) =>
+    `<button type="button" class="drawer-step" data-action="drawer-step" data-step="${step}" aria-label="${label}" title="${label}">${arrow}</button>`;
+  return `
+    <div class="drawer-nav">
+      ${button(-1, "Previous provider", "←")}
+      ${button(1, "Next provider", "→")}
+      <span>${index + 1} of ${list.length}</span>
+    </div>
+  `;
+}
+
 function openDrawer(providerId) {
   const provider = state.data.providers.find((p) => p.id === providerId);
   if (!provider) return;
@@ -1343,6 +1639,7 @@ function openDrawer(providerId) {
   state.drawerProviderId = provider.id;
   const shortlisted = state.shortlist.has(provider.id);
   $("drawer-content").innerHTML = `
+    ${drawerNav()}
     <div class="drawer-hero">
       ${providerAvatar(provider)}
       <div>
@@ -1350,44 +1647,28 @@ function openDrawer(providerId) {
         <p>${escapeHtml(provider.hq)} · ${escapeHtml(provider.region)}</p>
       </div>
     </div>
-    <div class="limits-cell drawer-limits">
-      <div class="limit-row">
-        <span class="label">Free</span>
-        <span class="value">${escapeHtml(provider.free_storage || "—")}</span>
-      </div>
-      <div class="limit-row">
-        ${bandwidthLabel()}
-        ${bandwidthValue(provider)}
-      </div>
-      <div class="limit-row">
-        ${fileLimitLabel()}
-        ${fileLimitValue(provider)}
-      </div>
-      ${
-        provider.speed_warning
-          ? `<div class="speed-warning-slot">${speedWarning(provider)}</div>`
-          : ""
-      }
-      ${
-        provider.important_note
-          ? `<div class="provider-note-slot">${importantNote(provider, {
-              open: true,
-            })}</div>`
-          : ""
-      }
-      ${
-        state.showPricing
-          ? `<div class="drawer-pricing">${pricingCell(provider)}</div>`
-          : ""
-      }
-    </div>
     <p class="drawer-summary">${escapeHtml(provider.summary)}</p>
     <div class="drawer-actions">
       <a class="btn-primary" href="${escapeHtml(provider.url)}" target="_blank" rel="noopener noreferrer">Visit site</a>
-      <button type="button" class="btn-ghost" data-action="shortlist" data-id="${provider.id}">
-        ${shortlisted ? "Remove from shortlist" : "Add to shortlist"}
+      <button type="button" class="btn-ghost" data-action="shortlist" data-id="${provider.id}" aria-pressed="${shortlisted}">
+        ${shortlisted ? "✓ Shortlisted" : "Add to shortlist"}
       </button>
       ${reportLink(provider, "btn-ghost report-btn")}
+    </div>
+    ${
+      provider.speed_warning || provider.important_note
+        ? `<div class="drawer-notices">${speedWarning(provider)}${importantNote(provider, { open: true })}</div>`
+        : ""
+    }
+    <div class="drawer-facts">
+      <section>
+        <h3>Limits</h3>
+        <div class="limits-cell">${limitRows(provider)}</div>
+      </section>
+      <section>
+        <h3>Price / month</h3>
+        ${pricingCell(provider, { allSizes: false })}
+      </section>
     </div>
     <div class="drawer-features">
       ${state.data.features
@@ -1415,7 +1696,8 @@ function openDrawer(providerId) {
     </div>
   `;
 
-  $("drawer").showModal();
+  if (!$("drawer").open) $("drawer").showModal();
+  syncUrl();
 }
 
 function renderMeta() {
@@ -1429,10 +1711,169 @@ function renderMeta() {
   document.title = state.data.meta.title;
 }
 
+function hiddenFilterCount() {
+  return (
+    state.regions.size +
+    [storageRangeActive(), state.strictYes, state.freeTierOnly, state.hideNotRecommended].filter(Boolean).length
+  );
+}
+
+function activeFilters() {
+  const shortName = (id) => {
+    const feature = state.data.features.find((f) => f.id === id);
+    return feature?.short || feature?.label || id;
+  };
+  const without = (id) => new Set([...state.requiredFeatures].filter((other) => other !== id));
+  return [
+    state.search.trim() && { label: `“${state.search.trim()}”`, change: { search: "" } },
+    ...[...state.requiredFeatures].map((id) => ({
+      label: shortName(id),
+      change: { requiredFeatures: without(id) },
+    })),
+    state.regions.size && { label: [...state.regions].join(" / "), change: { regions: new Set() } },
+    storageRangeActive() && { label: "Plan size", change: { storageMin: null, storageMax: null } },
+    state.strictYes && { label: "Strict Yes only", change: { strictYes: false } },
+    state.freeTierOnly && { label: "Has free tier", change: { freeTierOnly: false } },
+    state.hideNotRecommended && { label: "Hide not-recommended", change: { hideNotRecommended: false } },
+  ].filter(Boolean);
+}
+
+function usefulDrops() {
+  return activeFilters()
+    .map((filter) => ({ ...filter, count: filterProviders({ ...state, ...filter.change }).length }))
+    .filter((filter) => filter.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 4);
+}
+
+function renderEmptyState(isEmpty) {
+  const box = $("empty-state");
+  box.hidden = !isEmpty;
+  if (!isEmpty) return;
+  const drops = usefulDrops();
+  box.innerHTML = `
+    <p>${drops.length ? "Nothing matches all of that. Drop one of these:" : "Nothing matches all of that."}</p>
+    <div class="empty-actions">
+      ${drops
+        .map(
+          (drop, index) => `
+        <button type="button" class="btn-ghost" data-action="drop-filter" data-id="${index}">
+          ${escapeHtml(drop.label)} <small>→ ${drop.count} ${drop.count === 1 ? "provider" : "providers"}</small>
+        </button>`
+        )
+        .join("")}
+      <button type="button" class="linkish" data-action="reset">Reset everything</button>
+    </div>
+  `;
+}
+
+function sameFilterValue(a, b) {
+  if (a instanceof Set) return a.size === b.size && [...a].every((item) => b.has(item));
+  return a === b;
+}
+
+function isPresetActive(preset) {
+  const wanted = { ...defaultFilters(), ...preset.filters() };
+  return Object.entries(wanted).every(([key, value]) => sameFilterValue(value, state[key]));
+}
+
+function renderPresets() {
+  $("presets").innerHTML = PRESETS.map(
+    (preset) =>
+      `<button type="button" class="preset has-tip" data-action="preset" data-id="${preset.id}" data-tip="${escapeHtml(preset.tip)}" aria-pressed="${isPresetActive(preset)}">${escapeHtml(preset.label)}</button>`
+  ).join("");
+}
+
+function applyPreset(id) {
+  const preset = PRESETS.find((item) => item.id === id);
+  if (!preset) return;
+  const turnOff = isPresetActive(preset);
+  Object.assign(state, defaultFilters(), turnOff ? {} : preset.filters());
+  syncControls();
+  render();
+}
+
+function resetFilters() {
+  Object.assign(state, defaultFilters(), { currency: "ORIGINAL" });
+  syncControls();
+  render();
+}
+
+function renderFeatureHints() {
+  for (const input of document.querySelectorAll("[data-feature-filter]")) {
+    const id = input.dataset.featureFilter;
+    const chip = input.closest(".check-chip");
+    const count = filterProviders({
+      ...state,
+      requiredFeatures: new Set([...state.requiredFeatures, id]),
+    }).length;
+    chip.classList.toggle("is-dead", count === 0 && !input.checked);
+    chip.title = `${count} ${count === 1 ? "provider" : "providers"}`;
+  }
+}
+
+function syncControls() {
+  $("search").value = state.search;
+  $("sort").value = state.sort;
+  $("need").value = state.needGb ? String(state.needGb) : "";
+  $("currency").value = state.currency;
+  $("strict-yes").checked = state.strictYes;
+  $("free-tier-only").checked = state.freeTierOnly;
+  $("hide-not-recommended").checked = state.hideNotRecommended;
+  $("show-unavailable-sizes").checked = state.showUnavailableSizes;
+  $("show-pricing").checked = state.showPricing;
+  $("only-differences").checked = state.onlyDifferences;
+  renderFilterControls();
+}
+
+let toastTimer = 0;
+
+function showToast(message) {
+  const toast = $("toast");
+  toast.textContent = message;
+  toast.classList.add("is-visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("is-visible"), 2600);
+}
+
+async function copyLink() {
+  syncUrl();
+  try {
+    await navigator.clipboard.writeText(location.href);
+    showToast("Link copied. It opens exactly this view.");
+  } catch {
+    showToast("Couldn't copy. The address bar has the same link.");
+  }
+}
+
+function keepFocus() {
+  const el = document.activeElement;
+  const root = el?.closest?.("#presets, #shortlist-bar, #browse-table, #compare-table");
+  if (!root || !el.dataset.action) return () => {};
+  const selector = ["action", "id"]
+    .filter((key) => el.dataset[key])
+    .map((key) => `[data-${key}="${CSS.escape(el.dataset[key])}"]`)
+    .join("");
+  return () => {
+    if (document.contains(el)) return;
+    root.querySelector(selector)?.focus({ preventScroll: true });
+    hideFloatingTip();
+  };
+}
+
+function renderMoreFilters() {
+  const count = hiddenFilterCount();
+  $("rail-body").hidden = !state.filtersOpen;
+  $("more-filters").setAttribute("aria-expanded", String(state.filtersOpen));
+  $("more-filters-count").textContent = String(count);
+  $("more-filters-count").hidden = count === 0;
+}
+
 function render() {
+  const restoreFocus = keepFocus();
   const providers = getFilteredProviders();
   $("result-count").textContent = `${providers.length} of ${state.data.providers.length} providers`;
-  $("empty-state").hidden = providers.length > 0;
+  renderEmptyState(providers.length === 0);
   $("browse-table").hidden = providers.length === 0;
 
   renderBrowseTable(providers);
@@ -1452,9 +1893,16 @@ function render() {
   // Compare only uses currency + pricing switches; CSS hides the filters.
   document.querySelector(".app").classList.toggle("is-compare", showCompare);
 
+  document.querySelector(".app").classList.toggle("has-need", state.needGb != null);
+
+  renderPresets();
+  renderFeatureHints();
   renderStorageRange();
+  renderMoreFilters();
   animateChanges(providers);
   saveState();
+  syncUrl();
+  restoreFocus();
 }
 
 /** What the last render showed, so animations only play on real changes. */
@@ -1469,7 +1917,7 @@ function replayAnimation(el, className) {
 
 function animateChanges(providers) {
   const firstRender = lastRender.listKey === null;
-  const listKey = `${state.showPricing}|${providers.map((p) => p.id).join(",")}`;
+  const listKey = `${state.showPricing}|${state.needGb}|${providers.map((p) => p.id).join(",")}`;
   $("browse-table").classList.toggle("rows-enter", listKey !== lastRender.listKey);
 
   if (!firstRender && state.view !== lastRender.view) {
@@ -1508,10 +1956,13 @@ function saveState() {
         freeTierOnly: state.freeTierOnly,
         hideNotRecommended: state.hideNotRecommended,
         showUnavailableSizes: state.showUnavailableSizes,
+        filtersOpen: state.filtersOpen,
         storageMin: state.storageMin,
         storageMax: state.storageMax,
         showPricing: state.showPricing,
         currency: state.currency,
+        needGb: state.needGb,
+        onlyDifferences: state.onlyDifferences,
         sort: state.sort,
         view: state.view,
         shortlist: [...state.shortlist],
@@ -1522,21 +1973,98 @@ function saveState() {
   }
 }
 
-/** Restore saved state, dropping anything no longer in the dataset. */
-function restoreState() {
-  let saved;
+const URL_FLAGS = {
+  prices: "showPricing",
+  strict: "strictYes",
+  freetier: "freeTierOnly",
+  recommended: "hideNotRecommended",
+  allsizes: "showUnavailableSizes",
+  diff: "onlyDifferences",
+};
+
+function sizeParam(gb) {
+  if (gb == null) return "";
+  if (gb === Number.POSITIVE_INFINITY) return "unlimited";
+  return gb >= 1024 ? `${+(gb / 1024).toFixed(2)}tb` : `${gb}gb`;
+}
+
+function syncUrl() {
+  const params = new URLSearchParams();
+  const put = (key, value) => {
+    if (value) params.set(key, value);
+  };
+  put("q", state.search.trim());
+  put("need", sizeParam(state.needGb));
+  put("has", [...state.requiredFeatures].join(","));
+  put("region", [...state.regions].join(","));
+  put("min", sizeParam(state.storageMin));
+  put("max", sizeParam(state.storageMax));
+  for (const [key, name] of Object.entries(URL_FLAGS)) put(key, state[name] ? "1" : "");
+  put("sort", state.sort === "name-asc" ? "" : state.sort);
+  put("currency", state.currency === "ORIGINAL" ? "" : state.currency);
+  put("compare", [...state.shortlist].join(","));
+  put("view", state.view === "compare" ? "compare" : "");
+  put("details", $("drawer").open ? state.drawerProviderId : "");
+
+  const query = params.toString().replaceAll("%2C", ",");
+  const next = `${location.pathname}${query ? `?${query}` : ""}${location.hash}`;
+  if (next === `${location.pathname}${location.search}${location.hash}`) return;
   try {
-    saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    history.replaceState(null, "", next);
   } catch {
     return;
   }
-  if (!saved || typeof saved !== "object") return;
+}
+
+function readUrlState() {
+  const params = new URLSearchParams(location.search);
+  const known = ["q", "need", "has", "region", "min", "max", "sort", "currency", "compare", "view", "details"];
+  if (![...known, ...Object.keys(URL_FLAGS)].some((key) => params.has(key))) return null;
+  const list = (key) => (params.get(key) || "").split(",").filter(Boolean);
+  const size = (key) => parsePricingKey(params.get(key) || "")?.gb ?? null;
+  return {
+    search: (params.get("q") || "").slice(0, 100),
+    needGb: size("need"),
+    requiredFeatures: list("has"),
+    regions: list("region"),
+    storageMin: size("min"),
+    storageMax: size("max"),
+    ...Object.fromEntries(Object.entries(URL_FLAGS).map(([key, name]) => [name, params.get(key) === "1"])),
+    sort: params.get("sort") || "name-asc",
+    currency: params.get("currency"),
+    shortlist: list("compare"),
+    view: params.get("view") === "compare" ? "compare" : "browse",
+  };
+}
+
+function readSavedState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return saved && typeof saved === "object" ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function restoreState() {
+  const stored = readSavedState();
+  const shared = readUrlState();
+  const saved = shared
+    ? {
+        ...shared,
+        filtersOpen: stored.filtersOpen,
+        currency: shared.currency ?? stored.currency,
+        shortlist: shared.shortlist.length ? shared.shortlist : stored.shortlist,
+      }
+    : stored;
 
   const featureIds = new Set(state.data.features.map((f) => f.id));
   const providerIds = new Set(state.data.providers.map((p) => p.id));
   const regions = new Set(state.data.providers.map((p) => p.region));
   const list = (value) => (Array.isArray(value) ? value : []);
+  const validGb = (value) => (typeof value === "number" && value > 0 ? value : null);
 
+  state.search = typeof saved.search === "string" ? saved.search : "";
   state.requiredFeatures = new Set(list(saved.requiredFeatures).filter((id) => featureIds.has(id)));
   state.regions = new Set(list(saved.regions).filter((r) => regions.has(r)));
   state.shortlist = new Set(
@@ -1546,25 +2074,22 @@ function restoreState() {
   state.freeTierOnly = saved.freeTierOnly === true;
   state.hideNotRecommended = saved.hideNotRecommended === true;
   state.showUnavailableSizes = saved.showUnavailableSizes === true;
-  const validGb = (value) => (typeof value === "number" && value > 0 ? value : null);
+  state.onlyDifferences = saved.onlyDifferences === true;
+  state.filtersOpen = saved.filtersOpen === true;
   state.storageMin = validGb(saved.storageMin);
   state.storageMax = validGb(saved.storageMax);
-  state.showPricing = saved.showPricing === true;
+  state.needGb = snapNeed(validGb(saved.needGb));
+  state.showPricing = saved.showPricing === true || state.needGb != null;
   if (saved.currency === "ORIGINAL" || CURRENCIES[saved.currency]) state.currency = saved.currency;
   if (saved.view === "browse" || saved.view === "compare") state.view = saved.view;
 
-  const sortSelect = $("sort");
-  if ([...sortSelect.options].some((option) => option.value === saved.sort)) {
-    state.sort = saved.sort;
+  const oldPriceSort = String(saved.sort ?? "").match(/^price-(.+)$/);
+  if (oldPriceSort) {
+    state.needGb = snapNeed(parsePricingKey(oldPriceSort[1])?.gb);
+    setSort("price");
+  } else if ([...$("sort").options].some((option) => option.value === saved.sort)) {
+    setSort(saved.sort);
   }
-
-  sortSelect.value = state.sort;
-  $("strict-yes").checked = state.strictYes;
-  $("free-tier-only").checked = state.freeTierOnly;
-  $("hide-not-recommended").checked = state.hideNotRecommended;
-  $("show-unavailable-sizes").checked = state.showUnavailableSizes;
-  $("show-pricing").checked = state.showPricing;
-  $("currency").value = state.currency;
 }
 
 function bindEvents() {
@@ -1574,8 +2099,14 @@ function bindEvents() {
   });
 
   $("sort").addEventListener("change", (event) => {
-    state.sort = event.target.value;
-    if (isPriceSort(state.sort)) enablePricingView();
+    setSort(event.target.value);
+    syncControls();
+    render();
+  });
+
+  $("need").addEventListener("change", (event) => {
+    setNeed(Number(event.target.value) || null);
+    syncControls();
     render();
   });
 
@@ -1584,6 +2115,13 @@ function bindEvents() {
     enablePricingView();
     render();
   });
+
+  $("only-differences").addEventListener("change", (event) => {
+    state.onlyDifferences = event.target.checked;
+    render();
+  });
+
+  $("copy-link").addEventListener("click", copyLink);
 
   $("strict-yes").addEventListener("change", (event) => {
     state.strictYes = event.target.checked;
@@ -1611,6 +2149,8 @@ function bindEvents() {
 
   $("show-pricing").addEventListener("change", (event) => {
     state.showPricing = event.target.checked;
+    if (!state.showPricing) setNeed(null);
+    syncControls();
     render();
   });
 
@@ -1633,30 +2173,13 @@ function bindEvents() {
     render();
   });
 
-  $("clear-filters").addEventListener("click", () => {
-    state.search = "";
-    state.requiredFeatures.clear();
-    state.regions.clear();
-    state.strictYes = false;
-    state.freeTierOnly = false;
-    state.hideNotRecommended = false;
-    state.showUnavailableSizes = false;
-    state.storageMin = null;
-    state.storageMax = null;
-    state.showPricing = false;
-    state.currency = "ORIGINAL";
-    state.sort = "name-asc";
-    $("search").value = "";
-    $("sort").value = "name-asc";
-    $("strict-yes").checked = false;
-    $("free-tier-only").checked = false;
-    $("hide-not-recommended").checked = false;
-    $("show-unavailable-sizes").checked = false;
-    $("show-pricing").checked = false;
-    $("currency").value = "ORIGINAL";
-    renderFilterControls();
-    render();
+  $("more-filters").addEventListener("click", () => {
+    state.filtersOpen = !state.filtersOpen;
+    renderMoreFilters();
+    saveState();
   });
+
+  $("clear-filters").addEventListener("click", resetFilters);
 
   $("view-browse").addEventListener("click", () => {
     state.view = "browse";
@@ -1673,15 +2196,30 @@ function bindEvents() {
     render();
   });
 
-  $("clear-shortlist").addEventListener("click", () => {
-    state.shortlist.clear();
-    render();
-  });
+  for (const id of ["clear-shortlist", "clear-compare"]) {
+    $(id).addEventListener("click", () => {
+      state.shortlist.clear();
+      render();
+    });
+  }
 
   document.addEventListener("click", (event) => {
     const actionEl = event.target.closest("[data-action]");
     if (!actionEl) return;
     const { action, id } = actionEl.dataset;
+    if (action === "preset") applyPreset(id);
+    if (action === "reset") resetFilters();
+    if (action === "drawer-step") stepDrawer(Number(actionEl.dataset.step));
+    if (action === "sort") {
+      setSort(actionEl.dataset.next);
+      syncControls();
+      render();
+    }
+    if (action === "drop-filter") {
+      Object.assign(state, usefulDrops()[Number(id)]?.change);
+      syncControls();
+      render();
+    }
     if (action === "shortlist") toggleShortlist(id);
     if (action === "details") openDrawer(id);
     if (action === "report") openReportDialog(id);
@@ -1706,6 +2244,19 @@ function bindEvents() {
   $("drawer").addEventListener("click", (event) => {
     if (event.target === $("drawer")) $("drawer").close();
   });
+  $("drawer").addEventListener("close", syncUrl);
+  $("drawer").addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "ArrowLeft") stepDrawer(-1);
+    if (event.key === "ArrowRight") stepDrawer(1);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest("input, select, textarea, dialog") || state.view === "compare") return;
+    event.preventDefault();
+    $("search").focus();
+  });
 }
 
 async function loadData() {
@@ -1725,12 +2276,14 @@ async function init() {
     }
     renderMeta();
     const ratesFresh = seedRates();
-    fillPriceSortOptions();
+    fillNeedOptions();
+    const linkedProvider = new URLSearchParams(location.search).get("details");
     restoreState();
-    renderFilterControls();
+    syncControls();
     bindEvents();
     bindTooltipDelegation();
     render();
+    if (linkedProvider) openDrawer(linkedProvider);
     if (!ratesFresh) loadLiveRates();
   } catch (error) {
     $("browse-view").innerHTML = `<p class="error">${escapeHtml(error.message)}. Serve this folder over HTTP (for example <code>npx serve</code>) so the JSON can load.</p>`;
